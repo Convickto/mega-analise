@@ -1,0 +1,87 @@
+{
+  "entities": {
+    "AgradecimentoMural": {
+      "title": "AgradecimentoMural",
+      "description": "Depoimento e confirmação de doação/agradecimento de apostador para o Mural da Sorte",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único do depoimento",
+          "maxLength": 128
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome ou apelido informado pelo apostador",
+          "maxLength": 100
+        },
+        "cidadeEstado": {
+          "type": "string",
+          "description": "Cidade e estado do apostador (opcional)",
+          "maxLength": 100
+        },
+        "jogoApostado": {
+          "type": "string",
+          "description": "Nome da modalidade de loteria em que apostou",
+          "maxLength": 50
+        },
+        "loteriaId": {
+          "type": "string",
+          "description": "Identificador da modalidade de loteria (opcional)",
+          "maxLength": 30,
+          "enum": [
+            "megasena",
+            "lotofacil",
+            "quina",
+            "maismilionaria",
+            "timemania",
+            "diadesorte",
+            "lotomania",
+            "duplasena"
+          ]
+        },
+        "foiContemplado": {
+          "type": "boolean",
+          "description": "Indica se o apostador foi contemplado com algum prêmio"
+        },
+        "premioRelatado": {
+          "type": "string",
+          "description": "Descrição do prêmio ou acerto obtido",
+          "maxLength": 200
+        },
+        "valorDoado": {
+          "type": "number",
+          "description": "Valor em reais doado via Pix (opcional)"
+        },
+        "mensagem": {
+          "type": "string",
+          "description": "Mensagem calorosa ou recado de carinho para o desenvolvedor",
+          "maxLength": 1000
+        },
+        "dataCriacao": {
+          "type": "string",
+          "description": "Data ISO de criação do depoimento",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor"
+        },
+        "verificado": {
+          "type": "boolean",
+          "description": "Flag de verificação do apoio"
+        }
+      },
+      "required": ["nome", "jogoApostado", "foiContemplado", "dataCriacao"]
+    }
+  },
+  "firestore": {
+    "/mural_agradecimentos/{depoimentoId}": {
+      "schema": {
+        "$ref": "#/entities/AgradecimentoMural"
+      },
+      "description": "Coleção pública de agradecimentos e provas sociais do Mural da Sorte compartilhada em tempo real"
+    }
+  }
+}

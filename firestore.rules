@@ -1,0 +1,65 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidAgradecimento(data) {
+      return data.keys().hasAll(['nome', 'jogoApostado', 'foiContemplado', 'dataCriacao'])
+        && data.keys().hasOnly([
+          'id',
+          'nome',
+          'cidadeEstado',
+          'jogoApostado',
+          'loteriaId',
+          'foiContemplado',
+          'premioRelatado',
+          'valorDoado',
+          'mensagem',
+          'dataCriacao',
+          'createdAt',
+          'verificado'
+        ])
+        && data.nome is string && data.nome.size() > 0 && data.nome.size() <= 100
+        && data.jogoApostado is string && data.jogoApostado.size() > 0 && data.jogoApostado.size() <= 50
+        && data.foiContemplado is bool
+        && data.dataCriacao is string && data.dataCriacao.size() > 0 && data.dataCriacao.size() <= 40
+        && (!('id' in data) || isValidId(data.id))
+        && (!('cidadeEstado' in data) || (data.cidadeEstado is string && data.cidadeEstado.size() <= 100))
+        && (!('loteriaId' in data) || (data.loteriaId is string && data.loteriaId.size() <= 30 && data.loteriaId in ['megasena', 'lotofacil', 'quina', 'maismilionaria', 'timemania', 'diadesorte', 'lotomania', 'duplasena']))
+        && (!('premioRelatado' in data) || (data.premioRelatado is string && data.premioRelatado.size() <= 200))
+        && (!('mensagem' in data) || (data.mensagem is string && data.mensagem.size() <= 1000))
+        && (!('valorDoado' in data) || (data.valorDoado is number && data.valorDoado >= 0 && data.valorDoado <= 100000))
+        && (!('createdAt' in data) || data.createdAt == request.time)
+        && (!('verificado' in data) || data.verificado is bool);
+    }
+
+    // Regra Global Catch-All: nega por padrão qualquer coleção não mapeada
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Coleção Pública do Mural da Sorte & Agradecimentos (sem PII)
+    match /mural_agradecimentos/{depoimentoId} {
+      // Leitura pública por documento (com validação de ID) e listagem pública da coleção
+      allow get: if isValidId(depoimentoId);
+      allow list: if true;
+
+      // Criação aberta com validação estrita de integridade contra payloads maliciosos
+      allow create: if isValidId(depoimentoId)
+        && isValidAgradecimento(incoming())
+        && (!('id' in incoming()) || incoming().id == depoimentoId);
+
+      // Depoimentos publicados são imutáveis e protegidos contra edição ou exclusão externa
+      allow update, delete: if false;
+    }
+  }
+}

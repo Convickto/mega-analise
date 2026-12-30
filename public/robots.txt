@@ -1,0 +1,21 @@
+# Robots.txt — Mega Sena Analytics (https://megasena-analise.netlify.app)
+User-agent: *
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: Slurp
+Allow: /
+
+User-agent: DuckDuckBot
+Allow: /
+
+User-agent: YandexBot
+Allow: /
+
+Sitemap: https://megasena-analise.netlify.app/sitemap.xml
+Host: https://megasena-analise.netlify.app
