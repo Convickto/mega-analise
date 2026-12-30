@@ -21,12 +21,17 @@ import {
   Pencil,
   X,
   FileText,
-  Tag
+  Tag,
+  ShieldCheck,
+  Lock,
+  LogOut,
+  CloudUpload
 } from 'lucide-react';
 import { TicketScannerModal } from './TicketScannerModal';
 import { BetsPdfModal } from './BetsPdfModal';
 import { BetInlineEditor, DadosApostaEditada } from './BetInlineEditor';
 import { extrairCategoriasApostas, normalizarChaveCategoria } from '../services/betsPdfService';
+import { useCloudAuth } from '../contexts/CloudAuthContext';
 
 const TITULOS_RAPIDOS = [
   'Bolão da empresa',
@@ -47,6 +52,20 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
   onNavigateToGenerator,
   onNavigateToChecker,
 }) => {
+  const {
+    usuario,
+    modoNuvemAtivo,
+    carregandoAuth,
+    sincronizandoNuvem,
+    migrandoLocais,
+    totalLocaisPendentes,
+    erroAuth,
+    erroNuvem,
+    entrar,
+    sair,
+    enviarLocaisParaNuvem,
+    limparErroAuth,
+  } = useCloudAuth();
   const [apostas, setApostas] = useState<ApostaUsuario[]>(() => UserBetsService.listarApostas());
   const [filtroTipo, setFiltroTipo] = useState<'todas' | 'reais' | 'simuladas'>('todas');
   const [filtroSituacao, setFiltroSituacao] = useState<'todas' | 'aguardando' | 'conferidas' | 'premiadas' | 'especiais'>('todas');
@@ -394,7 +413,9 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Gerencie os jogos que você efetivamente fez na lotérica e suas simulações salvas no aparelho.
+            {modoNuvemAtivo
+              ? 'Suas apostas estão protegidas na sua conta Google e bloqueadas contra acesso de terceiros.'
+              : 'Os jogos abaixo ficam salvos apenas neste aparelho até você entrar na sua conta Google.'}
           </p>
         </div>
 
@@ -476,6 +497,109 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
             />
           </label>
         </div>
+      </div>
+
+      {/* Proteção e Sincronização Privada (Firebase Auth + Firestore) */}
+      <div
+        className={`rounded-2xl border p-4 flex flex-col gap-3 ${
+          modoNuvemAtivo
+            ? 'bg-emerald-50/70 border-emerald-200'
+            : 'bg-slate-50 border-slate-200/90'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                modoNuvemAtivo
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-slate-900 text-white'
+              }`}
+            >
+              {modoNuvemAtivo ? (
+                <ShieldCheck className="w-4 h-4" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-900">
+                {modoNuvemAtivo
+                  ? sincronizandoNuvem
+                    ? 'Sincronizando seus jogos protegidos...'
+                    : `Jogos protegidos na conta ${usuario?.email || ''}`
+                  : 'Proteja seus jogos salvos com sua conta Google'}
+              </p>
+              <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                {modoNuvemAtivo
+                  ? 'Somente você pode visualizar, editar ou excluir as apostas salvas nesta conta.'
+                  : 'Sem login, cada visitante vê apenas o armazenamento isolado do próprio navegador. Ao entrar, seus jogos ficam privados e sincronizados entre aparelhos.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {modoNuvemAtivo ? (
+              <button
+                type="button"
+                onClick={sair}
+                disabled={carregandoAuth}
+                className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl transition-colors tap-press flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sair</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={entrar}
+                disabled={carregandoAuth}
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl transition-colors tap-press flex items-center gap-1.5 shadow-xs whitespace-nowrap disabled:opacity-60"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{carregandoAuth ? 'Entrando...' : 'Entrar com Google'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {modoNuvemAtivo && totalLocaisPendentes > 0 && (
+          <div className="pt-3 border-t border-emerald-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <p className="text-[11px] font-medium text-emerald-950">
+              Encontramos <strong>{totalLocaisPendentes}</strong> jogo(s) salvo(s) apenas neste navegador. Deseja enviar para sua conta protegida e limpar a cópia local?
+            </p>
+            <button
+              type="button"
+              onClick={async () => {
+                const qtd = await enviarLocaisParaNuvem();
+                if (qtd > 0) {
+                  mostrarFeedback(`${qtd} jogo(s) enviados e protegidos na sua conta Google!`);
+                }
+              }}
+              disabled={migrandoLocais}
+              className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-[11px] rounded-xl transition-colors tap-press flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              <span>{migrandoLocais ? 'Enviando...' : 'Enviar para minha conta'}</span>
+            </button>
+          </div>
+        )}
+
+        {(erroAuth || erroNuvem) && (
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3 py-2 text-[11px] flex items-start justify-between gap-2">
+            <span>{erroAuth || erroNuvem}</span>
+            {erroAuth && (
+              <button
+                type="button"
+                onClick={limparErroAuth}
+                aria-label="Fechar aviso"
+                className="text-amber-700 hover:text-amber-900 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Feedback Toast */}

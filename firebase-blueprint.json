@@ -74,6 +74,104 @@
         }
       },
       "required": ["nome", "jogoApostado", "foiContemplado", "dataCriacao"]
+    },
+    "ApostaUsuarioPrivada": {
+      "title": "ApostaUsuarioPrivada",
+      "description": "Aposta privada salva pelo usuário autenticado, inacessível para visitantes ou outras contas",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Identificador único da aposta",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário proprietário autenticado",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "loteria": {
+          "type": "string",
+          "description": "Identificador da modalidade de loteria",
+          "maxLength": 30,
+          "enum": [
+            "megasena",
+            "lotofacil",
+            "quina",
+            "maismilionaria",
+            "timemania",
+            "diadesorte",
+            "lotomania",
+            "duplasena"
+          ]
+        },
+        "dezenas": {
+          "type": "array",
+          "description": "Dezenas escolhidas pelo apostador (5 a 50 números)"
+        },
+        "trevos": {
+          "type": "array",
+          "description": "Trevos da +Milionária (2 a 6 números, opcional)"
+        },
+        "timeCoracao": {
+          "type": "string",
+          "description": "Time do Coração (Timemania, opcional)",
+          "maxLength": 80
+        },
+        "mesSorte": {
+          "type": "string",
+          "description": "Mês da Sorte (Dia de Sorte, opcional)",
+          "maxLength": 30
+        },
+        "dataCriacao": {
+          "type": "string",
+          "description": "Data ISO de criação da aposta",
+          "maxLength": 40
+        },
+        "concursoAlvo": {
+          "type": "number",
+          "description": "Número do concurso inicial alvo (opcional)"
+        },
+        "concursoFinal": {
+          "type": "number",
+          "description": "Número do concurso final da Teimosinha (opcional)"
+        },
+        "dataSorteioAlvo": {
+          "type": "string",
+          "description": "Data do sorteio alvo (opcional)",
+          "maxLength": 20
+        },
+        "rotuloEspecial": {
+          "type": "string",
+          "description": "Rótulo de sorteio especial como Mega da Virada (opcional)",
+          "maxLength": 80
+        },
+        "efetivamenteJogada": {
+          "type": "boolean",
+          "description": "Indica se a aposta foi efetivamente registrada na lotérica"
+        },
+        "valorPago": {
+          "type": "number",
+          "description": "Valor pago pela aposta em reais (opcional)"
+        },
+        "nomeRotulo": {
+          "type": "string",
+          "description": "Título ou categoria do jogo/bolão (opcional)",
+          "maxLength": 120
+        },
+        "statusConferencia": {
+          "type": "object",
+          "description": "Resultado da conferência da aposta contra o sorteio oficial (opcional)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor da última atualização"
+        }
+      },
+      "required": ["id", "ownerId", "loteria", "dezenas", "dataCriacao", "efetivamenteJogada", "updatedAt"]
     }
   },
   "firestore": {
@@ -82,6 +180,12 @@
         "$ref": "#/entities/AgradecimentoMural"
       },
       "description": "Coleção pública de agradecimentos e provas sociais do Mural da Sorte compartilhada em tempo real"
+    },
+    "/users/{userId}/apostas/{apostaId}": {
+      "schema": {
+        "$ref": "#/entities/ApostaUsuarioPrivada"
+      },
+      "description": "Apostas privadas de cada usuário autenticado, protegidas contra leitura, edição e exclusão por terceiros"
     }
   }
 }

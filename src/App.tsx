@@ -4,9 +4,9 @@ import { Concurso, FiltrosConcurso, RelatorioInconsistencias, TipoLoteria } from
 import { AtualizacaoLoteriaDisponivel, DbService } from './services/dbService';
 import { MathEngine } from './services/mathEngine';
 import { UserBetsService } from './services/userBetsService';
-import { garantirImportacaoLoteViradaFamilia2027 } from './data/importedViradaBets';
 import { MuralDoacoesService } from './services/muralDoacoesService';
 import { validarConexaoFirestore } from './services/firebaseConfig';
+import { CloudAuthProvider } from './contexts/CloudAuthContext';
 import { LOTERIAS_CONFIG } from './data/lotteryConstants';
 import { TopNavigation, TabId } from './components/TopNavigation';
 import { FilterBar } from './components/FilterBar';
@@ -127,8 +127,6 @@ export default function App() {
     const unsubscribe = UserBetsService.addChangeListener(() => {
       setTotalApostasSalvas(UserBetsService.listarApostas().length);
     });
-    // Importa uma única vez o lote conferido do Bolão da Família sem apagar apostas existentes
-    garantirImportacaoLoteViradaFamilia2027();
     setTotalApostasSalvas(UserBetsService.listarApostas().length);
     return () => unsubscribe();
   }, []);
@@ -427,6 +425,7 @@ export default function App() {
   };
 
   return (
+    <CloudAuthProvider>
     <MotionConfig reducedMotion="user">
       {currentScreen === 'landing' ? (
         <Suspense
@@ -710,5 +709,6 @@ export default function App() {
         onSincronizacaoConcluida={recarregarBase}
       />
     </MotionConfig>
+    </CloudAuthProvider>
   );
 }

@@ -74,12 +74,114 @@ export function encontrarConcursoParaAposta(
 const STORAGE_KEY = 'megasena_analise_minhas_apostas_v1';
 const LISTENERS: Array<() => void> = [];
 let MEMORY_STORAGE: ApostaUsuario[] = [];
+let CLOUD_MODE_UID: string | null = null;
+let ON_CLOUD_MUTATION:
+  | ((uid: string, anteriores: ApostaUsuario[], atuais: ApostaUsuario[]) => void)
+  | null = null;
+
+function filtrarApostasValidas(parsed: unknown): ApostaUsuario[] {
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((a): a is ApostaUsuario => {
+    if (!a || typeof a !== 'object') return false;
+    const item = a as Partial<ApostaUsuario>;
+    return (
+      typeof item.id === 'string' &&
+      item.id.length > 0 &&
+      typeof item.loteria === 'string' &&
+      Array.isArray(item.dezenas) &&
+      item.dezenas.every(n => typeof n === 'number' && Number.isFinite(n))
+    );
+  });
+}
+
+function lerStorageLocal(): ApostaUsuario[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    return filtrarApostasValidas(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
 
 export class UserBetsService {
   /**
-   * Obtém todas as apostas salvas
+   * Registra o callback chamado quando uma aposta é salva, editada ou removida no modo nuvem.
+   */
+  public static setCloudMutationHandler(
+    handler: ((uid: string, anteriores: ApostaUsuario[], atuais: ApostaUsuario[]) => void) | null
+  ): void {
+    ON_CLOUD_MUTATION = handler;
+  }
+
+  public static estaEmModoNuvem(): boolean {
+    return CLOUD_MODE_UID !== null;
+  }
+
+  public static getCloudUid(): string | null {
+    return CLOUD_MODE_UID;
+  }
+
+  /**
+   * Ativa o modo nuvem isolado para o UID autenticado (não expõe nem altera o localStorage).
+   */
+  public static ativarModoNuvem(uid: string, apostasNuvem: ApostaUsuario[]): void {
+    CLOUD_MODE_UID = uid;
+    MEMORY_STORAGE = [...apostasNuvem];
+    LISTENERS.forEach(fn => fn());
+  }
+
+  /**
+   * Atualiza o snapshot em memória recebido do Firestore sem disparar escrita de volta.
+   */
+  public static sincronizarListaNuvem(uid: string, apostasNuvem: ApostaUsuario[]): void {
+    if (CLOUD_MODE_UID !== uid) return;
+    MEMORY_STORAGE = [...apostasNuvem];
+    LISTENERS.forEach(fn => fn());
+  }
+
+  /**
+   * Encerra o modo nuvem e limpa imediatamente as apostas privadas da memória.
+   */
+  public static desativarModoNuvem(): void {
+    CLOUD_MODE_UID = null;
+    MEMORY_STORAGE = lerStorageLocal();
+    LISTENERS.forEach(fn => fn());
+  }
+
+  /**
+   * Retorna exclusivamente as apostas salvas no navegador local (sem misturar com a nuvem).
+   */
+  public static listarApostasLocais(): ApostaUsuario[] {
+    return lerStorageLocal();
+  }
+
+  /**
+   * Remove as apostas do navegador local (usado após migração confirmada para a nuvem).
+   */
+  public static limparApostasLocais(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    } catch {
+      // Ignora erro de storage
+    }
+    if (CLOUD_MODE_UID === null) {
+      MEMORY_STORAGE = [];
+      LISTENERS.forEach(fn => fn());
+    }
+  }
+
+  /**
+   * Obtém todas as apostas salvas (da conta privada quando conectado, ou do aparelho quando desconectado)
    */
   public static listarApostas(loteria?: TipoLoteria): ApostaUsuario[] {
+    if (CLOUD_MODE_UID !== null) {
+      const lista = [...MEMORY_STORAGE];
+      return loteria ? lista.filter(a => a.loteria === loteria) : lista;
+    }
     try {
       if (typeof localStorage === 'undefined') {
         const lista = [...MEMORY_STORAGE];
@@ -87,19 +189,7 @@ export class UserBetsService {
       }
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      const lista = parsed.filter((a): a is ApostaUsuario => {
-        if (!a || typeof a !== 'object') return false;
-        const item = a as Partial<ApostaUsuario>;
-        return (
-          typeof item.id === 'string' &&
-          item.id.length > 0 &&
-          typeof item.loteria === 'string' &&
-          Array.isArray(item.dezenas) &&
-          item.dezenas.every(n => typeof n === 'number' && Number.isFinite(n))
-        );
-      });
+      const lista = filtrarApostasValidas(JSON.parse(raw));
       if (loteria) {
         return lista.filter(a => a.loteria === loteria);
       }
@@ -564,10 +654,22 @@ export class UserBetsService {
   }
 
   private static persistir(lista: ApostaUsuario[]): void {
-    MEMORY_STORAGE = [...lista];
+    const anteriores = [...MEMORY_STORAGE];
+    const atuais = [...lista];
+    MEMORY_STORAGE = atuais;
+
+    if (CLOUD_MODE_UID !== null) {
+      const uid = CLOUD_MODE_UID;
+      LISTENERS.forEach(fn => fn());
+      if (ON_CLOUD_MUTATION) {
+        ON_CLOUD_MUTATION(uid, anteriores, atuais);
+      }
+      return;
+    }
+
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(lista));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(atuais));
       }
     } catch {
       // Ignora erro de quota se houver

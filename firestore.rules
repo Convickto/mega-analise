@@ -12,6 +12,35 @@ service cloud.firestore {
       return request.resource.data;
     }
 
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isValidLoteriaId(loteriaId) {
+      return loteriaId is string
+        && loteriaId.size() <= 30
+        && loteriaId in [
+          'megasena',
+          'lotofacil',
+          'quina',
+          'maismilionaria',
+          'timemania',
+          'diadesorte',
+          'lotomania',
+          'duplasena'
+        ];
+    }
+
     function isValidAgradecimento(data) {
       return data.keys().hasAll(['nome', 'jogoApostado', 'foiContemplado', 'dataCriacao'])
         && data.keys().hasOnly([
@@ -34,12 +63,75 @@ service cloud.firestore {
         && data.dataCriacao is string && data.dataCriacao.size() > 0 && data.dataCriacao.size() <= 40
         && (!('id' in data) || isValidId(data.id))
         && (!('cidadeEstado' in data) || (data.cidadeEstado is string && data.cidadeEstado.size() <= 100))
-        && (!('loteriaId' in data) || (data.loteriaId is string && data.loteriaId.size() <= 30 && data.loteriaId in ['megasena', 'lotofacil', 'quina', 'maismilionaria', 'timemania', 'diadesorte', 'lotomania', 'duplasena']))
+        && (!('loteriaId' in data) || isValidLoteriaId(data.loteriaId))
         && (!('premioRelatado' in data) || (data.premioRelatado is string && data.premioRelatado.size() <= 200))
         && (!('mensagem' in data) || (data.mensagem is string && data.mensagem.size() <= 1000))
         && (!('valorDoado' in data) || (data.valorDoado is number && data.valorDoado >= 0 && data.valorDoado <= 100000))
         && (!('createdAt' in data) || data.createdAt == request.time)
         && (!('verificado' in data) || data.verificado is bool);
+    }
+
+    function isValidStatusConferencia(sc) {
+      return sc is map
+        && sc.keys().hasAll(['conferido', 'acertos', 'premioEstimado'])
+        && sc.keys().hasOnly([
+          'conferido',
+          'concursoNumero',
+          'dataSorteio',
+          'acertos',
+          'acertosTrevos',
+          'premioEstimado',
+          'faixaPremiada'
+        ])
+        && sc.conferido is bool
+        && sc.acertos is number && sc.acertos >= 0 && sc.acertos <= 50
+        && sc.premioEstimado is number && sc.premioEstimado >= 0 && sc.premioEstimado <= 10000000000
+        && (!('concursoNumero' in sc) || (sc.concursoNumero is number && sc.concursoNumero >= 1 && sc.concursoNumero <= 999999))
+        && (!('dataSorteio' in sc) || (sc.dataSorteio is string && sc.dataSorteio.size() <= 20))
+        && (!('acertosTrevos' in sc) || (sc.acertosTrevos is number && sc.acertosTrevos >= 0 && sc.acertosTrevos <= 6))
+        && (!('faixaPremiada' in sc) || (sc.faixaPremiada is string && sc.faixaPremiada.size() <= 80));
+    }
+
+    function isValidApostaUsuario(data, userId) {
+      return data.keys().hasAll(['id', 'ownerId', 'loteria', 'dezenas', 'dataCriacao', 'efetivamenteJogada', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'loteria',
+          'dezenas',
+          'trevos',
+          'timeCoracao',
+          'mesSorte',
+          'dataCriacao',
+          'concursoAlvo',
+          'concursoFinal',
+          'dataSorteioAlvo',
+          'rotuloEspecial',
+          'efetivamenteJogada',
+          'valorPago',
+          'nomeRotulo',
+          'statusConferencia',
+          'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidLoteriaId(data.loteria)
+        && data.dezenas is list && data.dezenas.size() >= 5 && data.dezenas.size() <= 50 && data.dezenas[0] is number
+        && data.dataCriacao is string && data.dataCriacao.size() > 0 && data.dataCriacao.size() <= 40
+        && data.efetivamenteJogada is bool
+        && data.updatedAt == request.time
+        && (!('trevos' in data) || (data.trevos is list && data.trevos.size() >= 2 && data.trevos.size() <= 6 && data.trevos[0] is number))
+        && (!('timeCoracao' in data) || (data.timeCoracao is string && data.timeCoracao.size() <= 80))
+        && (!('mesSorte' in data) || (data.mesSorte is string && data.mesSorte.size() <= 30))
+        && (!('concursoAlvo' in data) || (data.concursoAlvo is number && data.concursoAlvo >= 1 && data.concursoAlvo <= 999999))
+        && (!('concursoFinal' in data) || (data.concursoFinal is number && data.concursoFinal >= 1 && data.concursoFinal <= 999999))
+        && (!('dataSorteioAlvo' in data) || (data.dataSorteioAlvo is string && data.dataSorteioAlvo.size() <= 20))
+        && (!('rotuloEspecial' in data) || (data.rotuloEspecial is string && data.rotuloEspecial.size() <= 80))
+        && (!('valorPago' in data) || (data.valorPago is number && data.valorPago >= 0 && data.valorPago <= 1000000))
+        && (!('nomeRotulo' in data) || (data.nomeRotulo is string && data.nomeRotulo.size() <= 120))
+        && (!('statusConferencia' in data) || isValidStatusConferencia(data.statusConferencia));
     }
 
     // Regra Global Catch-All: nega por padrão qualquer coleção não mapeada
@@ -60,6 +152,51 @@ service cloud.firestore {
 
       // Depoimentos publicados são imutáveis e protegidos contra edição ou exclusão externa
       allow update, delete: if false;
+    }
+
+    // Apostas privadas do usuário autenticado (somente o próprio dono verificado acessa)
+    match /users/{userId}/apostas/{apostaId} {
+      allow get: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(apostaId);
+
+      allow list: if isVerifiedOwner(userId)
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(apostaId)
+        && isValidApostaUsuario(incoming(), userId)
+        && incoming().id == apostaId;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(apostaId)
+        && isValidApostaUsuario(incoming(), userId)
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().dataCriacao == existing().dataCriacao
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'loteria',
+          'dezenas',
+          'trevos',
+          'timeCoracao',
+          'mesSorte',
+          'concursoAlvo',
+          'concursoFinal',
+          'dataSorteioAlvo',
+          'rotuloEspecial',
+          'efetivamenteJogada',
+          'valorPago',
+          'nomeRotulo',
+          'statusConferencia',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidId(apostaId)
+        && existing().ownerId == request.auth.uid;
     }
   }
 }
