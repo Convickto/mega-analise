@@ -26,38 +26,23 @@ import { DailySyncBanner } from './components/DailySyncBanner';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
 
-const TELAS_VALIDAS: ReadonlySet<string> = new Set([
-  'landing',
-  'home',
-  'modality',
-  'results',
-  'mybets',
-  'generator',
-  'analytics',
-]);
+
 
 function lerEstadoInicialDaUrl(): {
   tela: MainScreenId | 'landing';
   loteria: TipoLoteria;
 } {
   if (typeof window === 'undefined') {
-    return { tela: 'home', loteria: 'megasena' };
+    return { tela: 'landing', loteria: 'megasena' };
   }
   const params = new URLSearchParams(window.location.search);
   const lotParam = params.get('loteria');
-  const telaParam = params.get('tela');
 
   const loteria: TipoLoteria =
     lotParam && lotParam in LOTERIAS_CONFIG ? (lotParam as TipoLoteria) : 'megasena';
 
-  const tela: MainScreenId | 'landing' =
-    telaParam && TELAS_VALIDAS.has(telaParam)
-      ? (telaParam as MainScreenId | 'landing')
-      : lotParam && lotParam in LOTERIAS_CONFIG
-        ? 'modality'
-        : 'home';
-
-  return { tela, loteria };
+  // Sempre inicia ou recarrega o app na tela de apresentação ('landing')
+  return { tela: 'landing', loteria };
 }
 
 const Carousel3DShowcase = lazy(() =>
@@ -110,8 +95,8 @@ export default function App() {
   // Sincronização limpa de parâmetros na URL para compartilhamento e deep links indexáveis
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const isRootHome = currentScreen === 'home' && loteriaAtual === 'megasena';
-    const nextSearch = isRootHome ? '' : `?loteria=${loteriaAtual}&tela=${currentScreen}`;
+    const isRootLanding = currentScreen === 'landing' && loteriaAtual === 'megasena';
+    const nextSearch = isRootLanding ? '' : `?loteria=${loteriaAtual}&tela=${currentScreen}`;
     if (window.location.search !== nextSearch) {
       const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
       window.history.replaceState(null, '', nextUrl);
