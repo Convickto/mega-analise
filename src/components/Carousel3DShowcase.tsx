@@ -4,6 +4,7 @@ import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react
 import { TipoLoteria } from '../types/lottery';
 import { LOTERIAS_CONFIG } from '../data/lotteryConstants';
 import { MainScreenId } from './BottomNavBar';
+import brandIcon from '../assets/brand-icon.png';
 
 import imgGloboReal from '../assets/images/globo_real_sorteio_1794569811284.jpg';
 import imgMultiModalidades from '../assets/images/multimodalidades_globo_esferas_1794569814690.jpg';
@@ -314,8 +315,13 @@ export const Carousel3DShowcase: React.FC<Carousel3DShowcaseProps> = ({
       {/* Top Bar Limpa */}
       <header className="relative z-40 border-b border-white/10 bg-slate-950/75 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-8">
-          <span className="text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
-            Loterias Analytics
+          <span className="flex items-center gap-2.5 text-base sm:text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0">
+            <img
+              src={brandIcon}
+              alt="Mega Sena Analytics"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg shrink-0 object-cover shadow-md ring-1 ring-amber-300/30"
+            />
+            <span>Loterias Analytics</span>
           </span>
 
           <nav

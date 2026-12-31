@@ -13,6 +13,7 @@ export interface OpcoesGeracaoPdf {
   mostrarValor: boolean;
   mostrarStatus: boolean;
   dataReferencia?: Date;
+  logoDataUrl?: string;
 }
 
 export interface CategoriaResumoAposta {
@@ -639,7 +640,8 @@ function desenharHeader(
   doc: jsPDF,
   layout: DimensoesLayout,
   isMobile: boolean,
-  dataGeracao: Date
+  dataGeracao: Date,
+  logoDataUrl?: string
 ): void {
   const { larguraPagina, margemX, alturaHeader, linhasTitulo, linhasObs } = layout;
 
@@ -650,6 +652,23 @@ function desenharHeader(
   // Faixa sutil esmeralda na base do cabeçalho
   doc.setFillColor(16, 185, 129); // emerald-500
   doc.rect(0, alturaHeader - 1.3, larguraPagina, 1.3, 'F');
+
+  // Assinatura visual da marca no canto superior direito
+  if (logoDataUrl) {
+    try {
+      const logoSize = isMobile ? 11 : 14;
+      doc.addImage(
+        logoDataUrl,
+        'PNG',
+        larguraPagina - margemX - logoSize,
+        4.6,
+        logoSize,
+        logoSize
+      );
+    } catch {
+      // Silencioso caso o ambiente não suporte a imagem
+    }
+  }
 
   let y = 7.2;
   // Eyebrow
@@ -1039,7 +1058,7 @@ export function gerarPdfApostas(
     doc.setFillColor(248, 250, 252);
     doc.rect(0, 0, layout.larguraPagina, alturaFinal, 'F');
 
-    desenharHeader(doc, layout, true, dataGeracao);
+    desenharHeader(doc, layout, true, dataGeracao, opcoes.logoDataUrl);
     let y = layout.alturaHeader + 4.5;
 
     if (opcoes.incluirResumo) {
@@ -1094,7 +1113,7 @@ export function gerarPdfApostas(
   };
 
   pintarFundoPagina();
-  desenharHeader(doc, layout, isMobile, dataGeracao);
+  desenharHeader(doc, layout, isMobile, dataGeracao, opcoes.logoDataUrl);
   let y = layout.alturaHeader + 4.5;
 
   if (opcoes.incluirResumo) {

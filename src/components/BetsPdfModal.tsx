@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ApostaUsuario } from '../services/userBetsService';
 import { LOTERIAS_CONFIG } from '../data/lotteryConstants';
+import brandIcon from '../assets/brand-icon.png';
 import {
   FormatoPdfApostas,
   agruparApostasPorCategoria,
@@ -198,6 +199,22 @@ export const BetsPdfModal: React.FC<BetsPdfModalProps> = ({
       // Pequena pausa para permitir pintura do spinner em lotes maiores
       await new Promise(resolve => setTimeout(resolve, 16));
 
+      let logoDataUrl: string | undefined;
+      try {
+        const res = await fetch(brandIcon);
+        if (res.ok) {
+          const blob = await res.blob();
+          logoDataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(blob);
+          });
+        }
+      } catch {
+        logoDataUrl = undefined;
+      }
+
       const resultado = gerarPdfApostas(apostasSelecionadas, {
         titulo: titulo.trim() || sugerirTituloPdf(apostasSelecionadas),
         observacao: observacao.trim() || undefined,
@@ -206,6 +223,7 @@ export const BetsPdfModal: React.FC<BetsPdfModalProps> = ({
         incluirResumo,
         mostrarValor,
         mostrarStatus,
+        logoDataUrl,
       });
 
       if (acao === 'compartilhar' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
@@ -607,21 +625,28 @@ export const BetsPdfModal: React.FC<BetsPdfModalProps> = ({
                     }`}
                   >
                     {/* Header da prévia */}
-                    <div className="bg-slate-900 px-4 pt-4 pb-3.5 border-b-4 border-emerald-500">
-                      <span className="text-[9px] font-bold tracking-wider uppercase text-emerald-300 block">
-                        Loterias Analytics · Relatório de Jogos
-                      </span>
-                      <h3 className="text-lg font-bold text-white leading-tight mt-1">
-                        {tituloExibicao}
-                      </h3>
-                      {observacao.trim() && (
-                        <p className="text-[11px] text-slate-300 mt-1 leading-snug">
-                          {observacao.trim()}
-                        </p>
-                      )}
-                      <span className="text-[9px] text-slate-400 block mt-2">
-                        Gerado em {new Date().toLocaleDateString('pt-BR')}
-                      </span>
+                    <div className="bg-slate-900 px-4 pt-4 pb-3.5 border-b-4 border-emerald-500 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <span className="text-[9px] font-bold tracking-wider uppercase text-emerald-300 block">
+                          Loterias Analytics · Relatório de Jogos
+                        </span>
+                        <h3 className="text-lg font-bold text-white leading-tight mt-1">
+                          {tituloExibicao}
+                        </h3>
+                        {observacao.trim() && (
+                          <p className="text-[11px] text-slate-300 mt-1 leading-snug">
+                            {observacao.trim()}
+                          </p>
+                        )}
+                        <span className="text-[9px] text-slate-400 block mt-2">
+                          Gerado em {new Date().toLocaleDateString('pt-BR')}
+                        </span>
+                      </div>
+                      <img
+                        src={brandIcon}
+                        alt="Mega Sena Analytics"
+                        className="w-10 h-10 rounded-xl shrink-0 object-cover shadow-md ring-1 ring-amber-400/25"
+                      />
                     </div>
 
                     <div className="p-3.5 space-y-3">
@@ -798,9 +823,14 @@ export const BetsPdfModal: React.FC<BetsPdfModalProps> = ({
                       ))}
 
                       {/* Rodapé da prévia */}
-                      <div className="pt-3 border-t border-slate-200 text-center space-y-0.5">
-                        <span className="text-[10px] font-bold text-slate-700 block">
-                          Mega Sena Analytics · {apostasSelecionadas.length} jogo(s)
+                      <div className="pt-3 border-t border-slate-200 text-center space-y-1">
+                        <span className="inline-flex items-center justify-center gap-1.5 text-[10px] font-bold text-slate-700">
+                          <img
+                            src={brandIcon}
+                            alt=""
+                            className="w-3.5 h-3.5 rounded-[4px] shrink-0 object-cover"
+                          />
+                          <span>Mega Sena Analytics · {apostasSelecionadas.length} jogo(s)</span>
                         </span>
                         <span className="text-[9px] text-slate-400 block">
                           Projeto independente · Não filiado à Caixa Econômica Federal.

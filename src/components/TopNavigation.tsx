@@ -16,6 +16,7 @@ import {
 import { TipoLoteria } from '../types/lottery';
 import { LOTERIAS_CONFIG } from '../data/lotteryConstants';
 import { PWAInstallButton } from './PWAInstallButton';
+import brandIcon from '../assets/brand-icon.png';
 
 export type TabId =
   | 'overview'
@@ -114,10 +115,10 @@ export const TopNavigation: React.FC<TopNavigationProps> = ({
               className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-left hover:opacity-90 transition-opacity"
               title="Ir para a Tela Inicial / Todas as Loterias"
             >
-              <span
-                className="w-2.5 h-2.5 rounded-full shrink-0 transition-colors duration-200 shadow-xs"
-                style={{ backgroundColor: config.corTema.primaryHex }}
-                aria-hidden="true"
+              <img
+                src={brandIcon}
+                alt="Mega Sena Analytics"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg shrink-0 object-cover shadow-xs ring-1 ring-amber-400/25"
               />
               <span className="text-xs sm:text-sm md:text-base font-bold tracking-tight text-white whitespace-nowrap">
                 <span className="inline md:hidden">Loterias</span>

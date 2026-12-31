@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, Share, CheckCircle, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import brandIcon from '../assets/brand-icon.png';
 
 interface PWAInstallButtonProps {
   variant?: 'navbar' | 'card' | 'compact';
@@ -94,9 +95,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </button>
 
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                <Smartphone className="w-5 h-5" />
-              </div>
+              <img
+                src={brandIcon}
+                alt="Mega Sena Analytics"
+                className="w-11 h-11 rounded-xl shrink-0 object-cover shadow-md ring-1 ring-amber-400/25"
+              />
               <div>
                 <h3 className="text-base font-bold text-white">Instalar Loterias Analytics</h3>
                 <p className="text-xs text-slate-400">Funciona offline com persistência local garantida</p>

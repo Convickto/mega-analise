@@ -25,6 +25,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { DailySyncBanner } from './components/DailySyncBanner';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useSeoMetadata } from './hooks/useSeoMetadata';
+import brandIcon from './assets/brand-icon.png';
 
 
 
@@ -575,9 +576,10 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-4">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-4">
             <div className="flex items-center gap-2">
-              <span
-                className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
-                style={{ backgroundColor: config.corTema.primaryHex }}
+              <img
+                src={brandIcon}
+                alt=""
+                className="w-5 h-5 rounded-md shrink-0 object-cover"
               />
               <span className="font-semibold text-slate-700">{config.nome} Analytics</span>
               <span>·</span>
