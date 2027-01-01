@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { UserBetsService } from '../services/userBetsService.ts';
+import { UserBetsService, obterAcertosDaAposta } from '../services/userBetsService.ts';
+import type { Concurso } from '../types/lottery.ts';
 
 const STORAGE_KEY = 'megasena_analise_minhas_apostas_v1';
 
@@ -293,3 +294,93 @@ describe('UserBetsService.atualizarAposta', () => {
   });
 });
 
+describe('obterAcertosDaAposta', () => {
+  const concursoBase: Pick<Concurso, 'numero' | 'dezenas' | 'segundoSorteio' | 'trevos'> = {
+    numero: 3000,
+    dezenas: [1, 17, 20, 24, 30, 43],
+    segundoSorteio: [5, 10, 20, 31, 44, 50],
+    trevos: [2, 5],
+  };
+
+  it('returns null for unchecked bets or when the referenced contest is unavailable', () => {
+    assert.equal(
+      obterAcertosDaAposta(
+        { loteria: 'megasena', dezenas: [1, 17, 20, 3, 8, 55] },
+        [concursoBase]
+      ),
+      null
+    );
+    assert.equal(
+      obterAcertosDaAposta(
+        {
+          loteria: 'megasena',
+          dezenas: [1, 17, 20, 3, 8, 55],
+          statusConferencia: {
+            conferido: true,
+            concursoNumero: 9999,
+            acertos: 3,
+            premioEstimado: 0,
+          },
+        },
+        [concursoBase]
+      ),
+      null
+    );
+  });
+
+  it('returns exact matched numbers for Mega-Sena', () => {
+    const res = obterAcertosDaAposta(
+      {
+        loteria: 'megasena',
+        dezenas: [1, 3, 8, 17, 20, 55],
+        statusConferencia: {
+          conferido: true,
+          concursoNumero: 3000,
+          acertos: 3,
+          premioEstimado: 0,
+        },
+      },
+      [concursoBase]
+    );
+    assert.ok(res);
+    assert.deepEqual(Array.from(res.dezenasAcertadas).sort((a, b) => a - b), [1, 17, 20]);
+    assert.equal(res.trevosAcertados.size, 0);
+  });
+
+  it('includes 2nd draw matches for Dupla Sena and matched trevos for +Milionaria', () => {
+    const dupla = obterAcertosDaAposta(
+      {
+        loteria: 'duplasena',
+        dezenas: [1, 5, 20, 31, 49, 50],
+        statusConferencia: {
+          conferido: true,
+          concursoNumero: 3000,
+          acertos: 4,
+          premioEstimado: 0,
+        },
+      },
+      [concursoBase]
+    );
+    assert.ok(dupla);
+    assert.deepEqual(Array.from(dupla.dezenasAcertadas).sort((a, b) => a - b), [1, 5, 20, 31, 50]);
+
+    const maisMilionaria = obterAcertosDaAposta(
+      {
+        loteria: 'maismilionaria',
+        dezenas: [1, 17, 22, 23, 24, 40],
+        trevos: [1, 5],
+        statusConferencia: {
+          conferido: true,
+          concursoNumero: 3000,
+          acertos: 3,
+          acertosTrevos: 1,
+          premioEstimado: 0,
+        },
+      },
+      [concursoBase]
+    );
+    assert.ok(maisMilionaria);
+    assert.deepEqual(Array.from(maisMilionaria.dezenasAcertadas).sort((a, b) => a - b), [1, 17, 24]);
+    assert.deepEqual(Array.from(maisMilionaria.trevosAcertados), [5]);
+  });
+});

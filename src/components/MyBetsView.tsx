@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { TipoLoteria, Concurso } from '../types/lottery';
 import { LOTERIAS_CONFIG } from '../data/lotteryConstants';
-import { UserBetsService, ApostaUsuario } from '../services/userBetsService';
+import { UserBetsService, ApostaUsuario, obterAcertosDaAposta } from '../services/userBetsService';
 import { DbService } from '../services/dbService';
 import {
   Bookmark,
@@ -111,6 +111,29 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
     () => extrairCategoriasApostas(apostas),
     [apostas]
   );
+
+  // Mapa de dezenas/trevos acertados para destaque visual em laranja nas apostas conferidas
+  const acertosPorApostaId = useMemo(() => {
+    const mapa = new Map<string, { dezenasAcertadas: Set<number>; trevosAcertados: Set<number> }>();
+    const cacheConcursos = new Map<TipoLoteria, Concurso[]>();
+
+    for (const aposta of apostas) {
+      if (!aposta.statusConferencia?.conferido || !aposta.statusConferencia.concursoNumero) {
+        continue;
+      }
+      let concursos = cacheConcursos.get(aposta.loteria);
+      if (!concursos) {
+        concursos = DbService.getConcursos(aposta.loteria);
+        cacheConcursos.set(aposta.loteria, concursos);
+      }
+      const acertos = obterAcertosDaAposta(aposta, concursos);
+      if (acertos) {
+        mapa.set(aposta.id, acertos);
+      }
+    }
+
+    return mapa;
+  }, [apostas]);
 
   // Filtragem
   const apostasFiltradas = useMemo(() => {
@@ -850,6 +873,11 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
             const conferido = aposta.statusConferencia?.conferido;
             const acertos = aposta.statusConferencia?.acertos ?? 0;
             const premiado = Boolean(aposta.statusConferencia?.faixaPremiada);
+            const acertosAposta = acertosPorApostaId.get(aposta.id);
+            const temAcertosDestacados = Boolean(
+              acertosAposta &&
+                (acertosAposta.dezenasAcertadas.size > 0 || acertosAposta.trevosAcertados.size > 0)
+            );
 
             const selecionado = selecionadosIds.has(aposta.id);
 
@@ -989,18 +1017,48 @@ export const MyBetsView: React.FC<MyBetsViewProps> = ({
 
                   {/* Dezenas */}
                   <div className="flex flex-wrap gap-1.5 items-center">
-                    {aposta.dezenas.map((d, dIdx) => (
-                      <span
-                        key={`minha-dezena-${aposta.id}-${d}-${dIdx}`}
-                        className="w-8 h-8 rounded-full text-white font-mono font-bold text-xs flex items-center justify-center lottery-ball shadow-xs"
-                        style={{ backgroundColor: configLoteria.corTema.primaryHex }}
-                      >
-                        {String(d).padStart(2, '0')}
-                      </span>
-                    ))}
+                    {aposta.dezenas.map((d, dIdx) => {
+                      const acertou = Boolean(acertosAposta?.dezenasAcertadas.has(d));
+                      return (
+                        <span
+                          key={`minha-dezena-${aposta.id}-${d}-${dIdx}`}
+                          className={`w-8 h-8 rounded-full text-white font-mono font-bold text-xs flex items-center justify-center lottery-ball transition-all ${
+                            acertou
+                              ? 'bg-orange-500 ring-2 ring-orange-300 scale-105 shadow-md'
+                              : 'shadow-xs'
+                          }`}
+                          style={acertou ? undefined : { backgroundColor: configLoteria.corTema.primaryHex }}
+                          title={acertou ? `Acerto: ${String(d).padStart(2, '0')}` : undefined}
+                        >
+                          {String(d).padStart(2, '0')}
+                        </span>
+                      );
+                    })}
                     {aposta.trevos && aposta.trevos.length > 0 && (
-                      <span className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 ml-1">
-                        🍀 {aposta.trevos.join(', ')}
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 ml-1">
+                        <span>🍀</span>
+                        {aposta.trevos.map((t, tIdx) => {
+                          const acertouTrevo = Boolean(acertosAposta?.trevosAcertados.has(t));
+                          return (
+                            <span
+                              key={`trevo-${aposta.id}-${t}-${tIdx}`}
+                              className={
+                                acertouTrevo
+                                  ? 'px-1.5 py-0.5 rounded-full bg-orange-500 text-white ring-1 ring-orange-300'
+                                  : ''
+                              }
+                              title={acertouTrevo ? `Trevo acertado: ${t}` : undefined}
+                            >
+                              {t}
+                            </span>
+                          );
+                        })}
+                      </span>
+                    )}
+                    {temAcertosDestacados && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-700 ml-1">
+                        <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />
+                        Acertos
                       </span>
                     )}
                   </div>

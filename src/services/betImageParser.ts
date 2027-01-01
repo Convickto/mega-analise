@@ -1332,7 +1332,11 @@ export function consolidarResultadosLote(itens: ItemResultadoLote[]): ResultadoC
         (parse.especialSugerido && !multiplo
           ? `${parse.especialSugerido} #${jIdx + 1}`
           : `Jogo #${jIdx + 1}`);
-      const rotuloFinal = multiplo ? `Print ${idx + 1} · ${labelBase}` : j.rotuloSugerido || labelBase;
+      const jaTemOrigem = /^(Print|Área)\s+\d+/i.test(labelBase);
+      const rotuloFinal =
+        multiplo && !jaTemOrigem
+          ? `Print ${idx + 1} · ${labelBase}`
+          : j.rotuloSugerido || labelBase;
 
       jogos.push({
         ...j,

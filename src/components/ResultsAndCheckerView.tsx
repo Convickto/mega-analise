@@ -305,7 +305,10 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
                 </span>
               ) : (
                 dezenasUsuario.map(d => {
-                  const acertou = concursoAtual?.dezenas.includes(d);
+                  const acertou =
+                    concursoAtual?.dezenas.includes(d) ||
+                    (loteriaAtual === 'duplasena' &&
+                      Boolean(concursoAtual?.segundoSorteio?.includes(d)));
                   return (
                     <button
                       key={`sel-${d}`}
@@ -313,7 +316,7 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
                       onClick={() => alternarDezena(d)}
                       className={`w-8 h-8 rounded-full font-mono font-bold text-xs flex items-center justify-center transition-transform hover:scale-110 shadow-xs ${
                         acertou
-                          ? 'bg-emerald-600 text-white ring-2 ring-emerald-300'
+                          ? 'bg-orange-500 text-white ring-2 ring-orange-300'
                           : 'bg-slate-700 text-white'
                       }`}
                     >
@@ -328,7 +331,11 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
             <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5 max-w-xl mx-auto py-2">
               {Array.from({ length: config.totalNumeros }, (_, i) => i + 1).map(num => {
                 const selecionado = dezenasUsuario.includes(num);
-                const acertouNoConcurso = selecionado && concursoAtual?.dezenas.includes(num);
+                const acertouNoConcurso =
+                  selecionado &&
+                  (concursoAtual?.dezenas.includes(num) ||
+                    (loteriaAtual === 'duplasena' &&
+                      Boolean(concursoAtual?.segundoSorteio?.includes(num))));
 
                 return (
                   <button
@@ -337,7 +344,7 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
                     onClick={() => alternarDezena(num)}
                     className={`h-9 sm:h-10 rounded-xl font-mono text-xs font-bold transition-all tap-press flex items-center justify-center ${
                       acertouNoConcurso
-                        ? 'bg-emerald-700 text-white shadow-xs ring-2 ring-emerald-400'
+                        ? 'bg-orange-500 text-white shadow-xs ring-2 ring-orange-300'
                         : selecionado
                         ? 'bg-slate-900 text-white shadow-xs'
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -460,9 +467,17 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
                 {/* Dezenas Sorteadas Oficiais */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Dezenas Sorteadas:
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        Dezenas Sorteadas:
+                      </span>
+                      {resultadoConferencia && resultadoConferencia.maxHits > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-bold text-orange-700">
+                          <span className="w-2 h-2 rounded-full bg-orange-500 inline-block" />
+                          Acertos
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={handleCopiarOficial}
@@ -473,15 +488,23 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {concursoAtual.dezenas.map((num, idx) => (
-                      <span
-                        key={`concurso-dezena-${num}-${idx}`}
-                        className="w-10 h-10 rounded-full text-white font-mono font-bold text-sm flex items-center justify-center lottery-ball shadow-xs"
-                        style={{ backgroundColor: config.corTema.primaryHex }}
-                      >
-                        {String(num).padStart(2, '0')}
-                      </span>
-                    ))}
+                    {concursoAtual.dezenas.map((num, idx) => {
+                      const acertou = dezenasUsuario.includes(num);
+                      return (
+                        <span
+                          key={`concurso-dezena-${num}-${idx}`}
+                          className={`w-10 h-10 rounded-full text-white font-mono font-bold text-sm flex items-center justify-center lottery-ball transition-all ${
+                            acertou
+                              ? 'bg-orange-500 ring-2 ring-orange-300 scale-105 shadow-md'
+                              : 'shadow-xs'
+                          }`}
+                          style={acertou ? undefined : { backgroundColor: config.corTema.primaryHex }}
+                          title={acertou ? `Acerto: ${String(num).padStart(2, '0')}` : undefined}
+                        >
+                          {String(num).padStart(2, '0')}
+                        </span>
+                      );
+                    })}
                   </div>
 
                   {/* Segundo sorteio para Dupla Sena */}
@@ -491,14 +514,22 @@ export const ResultsAndCheckerView: React.FC<ResultsAndCheckerViewProps> = ({
                         2º Sorteio:
                       </span>
                       <div className="flex flex-wrap gap-2">
-                        {concursoAtual.segundoSorteio.map((num, idx) => (
-                          <span
-                            key={`concurso-segundo-${num}-${idx}`}
-                            className="w-9 h-9 rounded-full bg-slate-700 text-white font-mono font-bold text-xs flex items-center justify-center lottery-ball"
-                          >
-                            {String(num).padStart(2, '0')}
-                          </span>
-                        ))}
+                        {concursoAtual.segundoSorteio.map((num, idx) => {
+                          const acertou = dezenasUsuario.includes(num);
+                          return (
+                            <span
+                              key={`concurso-segundo-${num}-${idx}`}
+                              className={`w-9 h-9 rounded-full text-white font-mono font-bold text-xs flex items-center justify-center lottery-ball transition-all ${
+                                acertou
+                                  ? 'bg-orange-500 ring-2 ring-orange-300 scale-105 shadow-md'
+                                  : 'bg-slate-700'
+                              }`}
+                              title={acertou ? `Acerto no 2º sorteio: ${String(num).padStart(2, '0')}` : undefined}
+                            >
+                              {String(num).padStart(2, '0')}
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   )}

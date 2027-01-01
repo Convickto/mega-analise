@@ -71,6 +71,46 @@ export function encontrarConcursoParaAposta(
   return concursos[0];
 }
 
+/**
+ * Calcula exatamente quais dezenas (e trevos, na +Milionária) foram acertadas
+ * em uma aposta já conferida, usando o mesmo concurso registrado em statusConferencia.
+ * Para Dupla Sena, considera acertos do 1º e do 2º sorteio (mesmo padrão da aba de conferência).
+ */
+export function obterAcertosDaAposta(
+  aposta: Pick<ApostaUsuario, 'loteria' | 'dezenas' | 'trevos' | 'statusConferencia'>,
+  concursos: Array<Pick<Concurso, 'numero' | 'dezenas' | 'segundoSorteio' | 'trevos'>>
+): { dezenasAcertadas: Set<number>; trevosAcertados: Set<number> } | null {
+  const concursoNumero = aposta.statusConferencia?.concursoNumero;
+  if (!aposta.statusConferencia?.conferido || !concursoNumero || concursos.length === 0) {
+    return null;
+  }
+
+  const concurso = concursos.find(c => c.numero === concursoNumero);
+  if (!concurso) return null;
+
+  const sorteadas = new Set<number>(concurso.dezenas);
+  if (aposta.loteria === 'duplasena' && concurso.segundoSorteio) {
+    for (const d of concurso.segundoSorteio) {
+      sorteadas.add(d);
+    }
+  }
+
+  const dezenasAcertadas = new Set<number>();
+  for (const d of aposta.dezenas) {
+    if (sorteadas.has(d)) dezenasAcertadas.add(d);
+  }
+
+  const trevosAcertados = new Set<number>();
+  if (aposta.loteria === 'maismilionaria' && aposta.trevos && concurso.trevos) {
+    const trevosSorteados = new Set<number>(concurso.trevos);
+    for (const t of aposta.trevos) {
+      if (trevosSorteados.has(t)) trevosAcertados.add(t);
+    }
+  }
+
+  return { dezenasAcertadas, trevosAcertados };
+}
+
 const STORAGE_KEY = 'megasena_analise_minhas_apostas_v1';
 const LISTENERS: Array<() => void> = [];
 let MEMORY_STORAGE: ApostaUsuario[] = [];

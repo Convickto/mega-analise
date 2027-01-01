@@ -26,6 +26,16 @@ import {
 } from '../services/imagePreprocessService';
 import { ProgressoOcr, lerBilhetePorImagem } from '../services/ocrReaderService';
 import {
+  REGIAO_IMAGEM_INTEIRA,
+  RegiaoSelecaoImagem,
+  gerarResultadosLoteDeSelecoes,
+  reordenarRotulosRegioes,
+  todosPrintsTemRegioes,
+  proximoIdNaoConfirmado,
+} from '../services/ocrSelectionHelper';
+import { MultiRegionCropCanvas } from './MultiRegionCropCanvas';
+import { ImagemFilaCompleta, TicketRefinementStep } from './TicketRefinementStep';
+import {
   Camera,
   Upload,
   ClipboardPaste,
@@ -47,6 +57,7 @@ import {
   Calendar,
   Star,
   Merge,
+  RefreshCw,
 } from 'lucide-react';
 
 export interface TicketScannerModalProps {
@@ -61,20 +72,9 @@ export interface TicketScannerModalProps {
 
 type AbaEntrada = 'imagem' | 'camera' | 'texto';
 
-interface ItemFilaImagem {
-  id: string;
-  nome: string;
-  url: string;
-  img: HTMLImageElement;
-  crop: RegiaoRecorteNormalizada;
-  status: 'pendente' | 'lendo' | 'lido' | 'erro';
-  qtdJogos?: number;
-  confianca?: number;
-  thumbUrl?: string;
-}
+type ItemFilaImagem = ImagemFilaCompleta;
 
-const CROP_PADRAO: RegiaoRecorteNormalizada = { x: 0, y: 0, w: 1, h: 1 };
-const CROP_TUDO: RegiaoRecorteNormalizada = { x: 0, y: 0, w: 1, h: 1 };
+const CROP_TUDO: RegiaoRecorteNormalizada = { ...REGIAO_IMAGEM_INTEIRA };
 
 const PRESETS_INFO: Array<{ id: PresetPreprocessamento; rotulo: string; dica: string }> = [
   { id: 'auto_claro', rotulo: 'Automático', dica: 'Detecta prints claros ou app colorido' },
@@ -94,11 +94,13 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
 }) => {
   const [loteria, setLoteria] = useState<TipoLoteria>(loteriaInicial);
   const [aba, setAba] = useState<AbaEntrada>('imagem');
-  const [etapa, setEtapa] = useState<'entrada' | 'revisao'>('entrada');
+  const [etapa, setEtapa] = useState<'entrada' | 'refinamento' | 'revisao'>('entrada');
+  const [origemRevisao, setOrigemRevisao] = useState<'imagem' | 'texto'>('imagem');
 
-  // Fila de imagens carregadas / capturadas (suporta 1 ou vários prints simultâneos)
+  // Fila de imagens carregadas / capturadas (suporta 1 ou vários prints, cada um com múltiplas seleções)
   const [filaImagens, setFilaImagens] = useState<ItemFilaImagem[]>([]);
   const [imagemAtivaId, setImagemAtivaId] = useState<string | null>(null);
+  const [modoDesenhoEntrada, setModoDesenhoEntrada] = useState<'auto' | 'nova'>('auto');
   const [resultadosLote, setResultadosLote] = useState<ItemResultadoLote[]>([]);
   const [revisaoThumbId, setRevisaoThumbId] = useState<string | null>(null);
   const [temConflitoConcursos, setTemConflitoConcursos] = useState(false);
@@ -110,34 +112,15 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
 
   const itemAtivo = filaImagens.find(it => it.id === imagemAtivaId) || filaImagens[0] || null;
   const imagemUrl = itemAtivo?.url || null;
-  const crop = itemAtivo?.crop || CROP_PADRAO;
+  const regiaoAtivaEntrada =
+    itemAtivo?.regioes.find(r => r.id === itemAtivo.regiaoAtivaId) ||
+    itemAtivo?.regioes[0] ||
+    null;
+  const crop = regiaoAtivaEntrada?.crop || CROP_TUDO;
   const imagemObjRef = useRef<HTMLImageElement | null>(null);
   imagemObjRef.current = itemAtivo?.img || null;
   const fileSeqRef = useRef(0);
-
-  const setCrop = useCallback(
-    (
-      updater:
-        | RegiaoRecorteNormalizada
-        | ((prev: RegiaoRecorteNormalizada) => RegiaoRecorteNormalizada)
-    ) => {
-      setFilaImagens(prev => {
-        if (prev.length === 0) return prev;
-        const alvoId = imagemAtivaId && prev.some(p => p.id === imagemAtivaId) ? imagemAtivaId : prev[0].id;
-        return prev.map(it => {
-          if (it.id !== alvoId) return it;
-          const novoCrop = typeof updater === 'function' ? updater(it.crop) : updater;
-          return { ...it, crop: novoCrop };
-        });
-      });
-    },
-    [imagemAtivaId]
-  );
-
-  // Arrastar para selecionar área
-  const containerCropRef = useRef<HTMLDivElement | null>(null);
-  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
-  const [estaArrastando, setEstaArrastando] = useState(false);
+  const regiaoSeqRef = useRef(0);
 
   // Câmera ao vivo
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -200,8 +183,10 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
       setTamanhoSequencia((LOTERIAS_CONFIG[loteriaInicial] || LOTERIAS_CONFIG.megasena).minAposta);
       setAba('imagem');
       setEtapa('entrada');
+      setOrigemRevisao('imagem');
       setFilaImagens([]);
       setImagemAtivaId(null);
+      setModoDesenhoEntrada('auto');
       setResultadosLote([]);
       setRevisaoThumbId(null);
       setTemConflitoConcursos(false);
@@ -265,8 +250,9 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
           nome,
           url,
           img,
-          crop: { ...CROP_PADRAO },
-          status: 'pendente',
+          regioes: [],
+          regiaoAtivaId: null,
+          confirmada: false,
         };
         setFilaImagens(prev => (substituir ? [novoItem] : [...prev, novoItem]));
         setImagemAtivaId(novoItem.id);
@@ -310,8 +296,9 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                   nome: file.name || `Print ${fileSeqRef.current}`,
                   url: res,
                   img,
-                  crop: { ...CROP_PADRAO },
-                  status: 'pendente',
+                  regioes: [],
+                  regiaoAtivaId: null,
+                  confirmada: false,
                 });
               };
               img.onerror = () => resolve(null);
@@ -392,13 +379,13 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
       return;
     }
     try {
-      const presetEfetivo = resolverPresetEfetivo(itemAtivo.img, itemAtivo.crop, preset);
-      const canvas = processarRecorteCanvas(itemAtivo.img, itemAtivo.crop, presetEfetivo);
+      const presetEfetivo = resolverPresetEfetivo(itemAtivo.img, crop, preset);
+      const canvas = processarRecorteCanvas(itemAtivo.img, crop, presetEfetivo);
       setPreviaTratadaUrl(canvas.toDataURL('image/png'));
     } catch {
       setPreviaTratadaUrl(null);
     }
-  }, [mostrarPreviaTratada, itemAtivo, preset]);
+  }, [mostrarPreviaTratada, itemAtivo, crop, preset]);
 
   // Iniciar câmera ao vivo
   const iniciarCamera = useCallback(async () => {
@@ -456,49 +443,142 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
     carregarImagemDeDataUrl(dataUrl, `Foto câmera ${filaImagens.length + 1}.png`, false);
   };
 
-  // Drag-to-select crop via Pointer Events (mouse + touch)
-  const obterPontoNormalizado = (e: React.PointerEvent<HTMLDivElement>) => {
-    const rect = containerCropRef.current?.getBoundingClientRect();
-    if (!rect || rect.width === 0 || rect.height === 0) return null;
-    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-    return { x, y };
-  };
+  // Gerenciamento de múltiplas regiões de seleção por imagem
+  const selecionarRegiaoImagem = useCallback((imgId: string, regId: string) => {
+    setFilaImagens(prev =>
+      prev.map(it => (it.id === imgId ? { ...it, regiaoAtivaId: regId } : it))
+    );
+  }, []);
 
-  const handleCropPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const pt = obterPontoNormalizado(e);
-    if (!pt) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragStartRef.current = pt;
-    setEstaArrastando(true);
-    setCrop({ x: pt.x, y: pt.y, w: 0.01, h: 0.01 });
-  };
+  const adicionarRegiaoImagem = useCallback(
+    (imgId: string, novoCrop: RegiaoRecorteNormalizada) => {
+      setErroMsg(null);
+      const regId = `reg_${Date.now()}_${++regiaoSeqRef.current}`;
+      setFilaImagens(prev =>
+        prev.map(it => {
+          if (it.id !== imgId) return it;
+          let thumbUrl: string | undefined;
+          try {
+            thumbUrl = gerarThumbnailRecorte(it.img, novoCrop, 700);
+          } catch {
+            thumbUrl = undefined;
+          }
+          const novaRegiao: RegiaoSelecaoImagem = {
+            id: regId,
+            rotulo: `Área ${it.regioes.length + 1}`,
+            crop: novoCrop,
+            status: 'pendente',
+            recorteAlterado: false,
+            thumbUrl,
+            jogos: [],
+          };
+          const regioesAtualizadas = reordenarRotulosRegioes([...it.regioes, novaRegiao]);
+          return {
+            ...it,
+            regioes: regioesAtualizadas,
+            regiaoAtivaId: regId,
+            confirmada: false,
+          };
+        })
+      );
+    },
+    []
+  );
 
-  const handleCropPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!estaArrastando || !dragStartRef.current) return;
-    const pt = obterPontoNormalizado(e);
-    if (!pt) return;
-    const start = dragStartRef.current;
-    const x = Math.min(start.x, pt.x);
-    const y = Math.min(start.y, pt.y);
-    const w = Math.max(0.02, Math.abs(pt.x - start.x));
-    const h = Math.max(0.02, Math.abs(pt.y - start.y));
-    setCrop({ x, y, w, h });
-  };
+  const atualizarCropRegiaoImagem = useCallback(
+    (imgId: string, regId: string, novoCrop: RegiaoRecorteNormalizada, finalizou: boolean) => {
+      setFilaImagens(prev =>
+        prev.map(it => {
+          if (it.id !== imgId) return it;
+          let novaThumb: string | undefined;
+          if (finalizou) {
+            try {
+              novaThumb = gerarThumbnailRecorte(it.img, novoCrop, 700);
+            } catch {
+              novaThumb = undefined;
+            }
+          }
+          const regioes = it.regioes.map(r => {
+            if (r.id !== regId) return r;
+            return {
+              ...r,
+              crop: novoCrop,
+              thumbUrl: finalizou ? novaThumb ?? r.thumbUrl : r.thumbUrl,
+              recorteAlterado: finalizou
+                ? r.status === 'lido' || r.status === 'erro'
+                  ? true
+                  : r.recorteAlterado
+                : r.recorteAlterado,
+            };
+          });
+          return {
+            ...it,
+            regioes,
+            confirmada: finalizou ? false : it.confirmada,
+          };
+        })
+      );
+    },
+    []
+  );
 
-  const handleCropPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!estaArrastando) return;
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-      // Silencioso
-    }
-    setEstaArrastando(false);
-    dragStartRef.current = null;
-    // Se usuário deu só um clique curto, restaura recorte amplo
-    setCrop(prev => (prev.w < 0.06 || prev.h < 0.04 ? CROP_TUDO : prev));
-  };
+  const removerRegiaoImagem = useCallback((imgId: string, regId: string) => {
+    setFilaImagens(prev =>
+      prev.map(it => {
+        if (it.id !== imgId) return it;
+        const filtradas = reordenarRotulosRegioes(it.regioes.filter(r => r.id !== regId));
+        return {
+          ...it,
+          regioes: filtradas,
+          regiaoAtivaId:
+            it.regiaoAtivaId === regId ? filtradas[0]?.id || null : it.regiaoAtivaId,
+          confirmada: false,
+        };
+      })
+    );
+  }, []);
+
+  const usarImagemInteiraComoRegiao = useCallback((imgId: string) => {
+    setErroMsg(null);
+    const regId = `reg_${Date.now()}_${++regiaoSeqRef.current}`;
+    setFilaImagens(prev =>
+      prev.map(it => {
+        if (it.id !== imgId) return it;
+        let thumbUrl: string | undefined;
+        try {
+          thumbUrl = gerarThumbnailRecorte(it.img, CROP_TUDO, 700);
+        } catch {
+          thumbUrl = undefined;
+        }
+        return {
+          ...it,
+          regioes: [
+            {
+              id: regId,
+              rotulo: 'Área 1',
+              crop: { ...CROP_TUDO },
+              status: 'pendente',
+              recorteAlterado: false,
+              thumbUrl,
+              jogos: [],
+            },
+          ],
+          regiaoAtivaId: regId,
+          confirmada: false,
+        };
+      })
+    );
+  }, []);
+
+  const limparRegioesImagem = useCallback((imgId: string) => {
+    setFilaImagens(prev =>
+      prev.map(it =>
+        it.id === imgId
+          ? { ...it, regioes: [], regiaoAtivaId: null, confirmada: false }
+          : it
+      )
+    );
+  }, []);
 
   const aplicarConsolidadoLote = (
     itens: ItemResultadoLote[],
@@ -592,36 +672,56 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
     );
   };
 
-  const handleLerImagens = async (apenasAtiva = false) => {
-    const alvos = apenasAtiva && itemAtivo ? [itemAtivo] : filaImagens;
+  // Executa o mesmo motor OCR local preservando 100% da precisão em uma lista de (imagem, região)
+  const executarOcrEmAlvos = async (
+    alvos: Array<{ imgId: string; regId: string }>,
+    irParaRefinamento: boolean
+  ) => {
     if (alvos.length === 0) return;
 
     setErroMsg(null);
     setProcessando(true);
     const total = alvos.length;
-    const coletados: ItemResultadoLote[] = [];
+    let falhas = 0;
 
     try {
       for (let i = 0; i < total; i++) {
-        const it = alvos[i];
-        const prefixo = total > 1 ? `Print ${i + 1} de ${total} · ` : '';
+        const { imgId, regId } = alvos[i];
+        const imgItem = filaImagens.find(it => it.id === imgId);
+        const regItem = imgItem?.regioes.find(r => r.id === regId);
+        if (!imgItem || !regItem) continue;
+
+        const idxPrint = filaImagens.findIndex(it => it.id === imgId) + 1;
+        const prefixo =
+          total > 1
+            ? `Print ${idxPrint} · ${regItem.rotulo} (${i + 1}/${total}) · `
+            : `${regItem.rotulo} · `;
 
         setFilaImagens(prev =>
-          prev.map(p => (p.id === it.id ? { ...p, status: 'lendo' } : p))
+          prev.map(it =>
+            it.id === imgId
+              ? {
+                  ...it,
+                  confirmada: false,
+                  regioes: it.regioes.map(r =>
+                    r.id === regId ? { ...r, status: 'lendo' } : r
+                  ),
+                }
+              : it
+          )
         );
         setProgresso({
           etapa: `${prefixo}Preparando imagem...`,
           progresso: Math.round((i / total) * 100),
         });
 
-        // Libera um quadro para o navegador pintar o progresso antes do pré-processamento
         await new Promise(resolve => setTimeout(resolve, 0));
 
         try {
-          const thumb = gerarThumbnailRecorte(it.img, it.crop, 700);
+          const thumb = gerarThumbnailRecorte(imgItem.img, regItem.crop, 700);
           const res = await lerBilhetePorImagem(
-            it.img,
-            it.crop,
+            imgItem.img,
+            regItem.crop,
             {
               loteria,
               preset,
@@ -632,61 +732,193 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
             p =>
               setProgresso({
                 etapa: `${prefixo}${p.etapa}`,
-                progresso: Math.min(99, Math.round(((i + (p.progresso || 0) / 100) / total) * 100)),
+                progresso: Math.min(
+                  99,
+                  Math.round(((i + (p.progresso || 0) / 100) / total) * 100)
+                ),
               })
           );
 
-          coletados.push({
-            id: it.id,
-            nome: it.nome,
-            textoBruto: res.textoBruto,
-            confiancaMedia: res.confiancaMedia,
-            parse: res.parse,
-            thumbUrl: thumb,
-          });
+          // Mantém auto-detecção de loteria quando houver apenas 1 seleção inicial sem edições
+          let parseFinal = res.parse;
+          if (
+            irParaRefinamento &&
+            filaImagens.length === 1 &&
+            imgItem.regioes.length === 1 &&
+            res.parse.loteriaSugerida &&
+            res.parse.loteriaSugerida !== loteria
+          ) {
+            const cfgNova = LOTERIAS_CONFIG[res.parse.loteriaSugerida];
+            if (cfgNova) {
+              setLoteria(res.parse.loteriaSugerida);
+              parseFinal = extrairJogosDeTexto(res.textoBruto, {
+                loteria: res.parse.loteriaSugerida,
+                tamanhoJogo: cfgNova.minAposta,
+                modoAgrupamento,
+              });
+            }
+          }
 
           setFilaImagens(prev =>
-            prev.map(p =>
-              p.id === it.id
+            prev.map(it =>
+              it.id === imgId
                 ? {
-                    ...p,
-                    status: 'lido',
-                    qtdJogos: res.parse.jogos.length,
-                    confianca: res.confiancaMedia,
-                    thumbUrl: thumb,
+                    ...it,
+                    confirmada: false,
+                    regioes: it.regioes.map(r =>
+                      r.id === regId
+                        ? {
+                            ...r,
+                            status: 'lido',
+                            recorteAlterado: false,
+                            textoBruto: res.textoBruto,
+                            confianca: res.confiancaMedia,
+                            presetUsado: res.presetUtilizado,
+                            thumbUrl: thumb,
+                            parse: parseFinal,
+                            jogos: parseFinal.jogos,
+                          }
+                        : r
+                    ),
                   }
-                : p
+                : it
             )
           );
         } catch {
-          coletados.push({
-            id: it.id,
-            nome: it.nome,
-            textoBruto: '',
-            confiancaMedia: 0,
-            parse: extrairJogosDeTexto('', { loteria, tamanhoJogo: tamanhoSequencia, modoAgrupamento }),
-          });
+          falhas++;
           setFilaImagens(prev =>
-            prev.map(p => (p.id === it.id ? { ...p, status: 'erro', qtdJogos: 0 } : p))
+            prev.map(it =>
+              it.id === imgId
+                ? {
+                    ...it,
+                    confirmada: false,
+                    regioes: it.regioes.map(r =>
+                      r.id === regId
+                        ? {
+                            ...r,
+                            status: 'erro',
+                            recorteAlterado: false,
+                          }
+                        : r
+                    ),
+                  }
+                : it
+            )
           );
         }
       }
 
-      const consolidadoFinal = aplicarConsolidadoLote(coletados, true);
+      if (irParaRefinamento) {
+        setImagemAtivaId(prev => prev || filaImagens[0]?.id || null);
+        setEtapa('refinamento');
+      }
 
-      if (consolidadoFinal.jogos.length === 0) {
+      if (falhas > 0) {
         setErroMsg(
-          'Nenhum jogo claro foi identificado. Tente recortar apenas os números, trocar o filtro para "App Colorido" ou "Bolas Escuras", ou adicionar manualmente abaixo.'
+          `${falhas} área(s) falharam na leitura. Ajuste o recorte ou digite os números manualmente na etapa de refinamento.`
         );
       }
     } catch {
       setErroMsg(
-        'Não foi possível executar o leitor local de imagem neste navegador. Você ainda pode colar o texto ou digitar os números abaixo.'
+        'Não foi possível executar o leitor local de imagem neste navegador. Você ainda pode colar o texto ou digitar os números.'
       );
     } finally {
       setProcessando(false);
       setProgresso(null);
     }
+  };
+
+  const handleLerTodasEAvancarRefinamento = async () => {
+    if (!todosPrintsTemRegioes(filaImagens)) {
+      setErroMsg(
+        'Selecione pelo menos 1 área com números em cada print antes de avançar para o refinamento.'
+      );
+      return;
+    }
+    const alvos: Array<{ imgId: string; regId: string }> = [];
+    for (const it of filaImagens) {
+      for (const reg of it.regioes) {
+        if (reg.status === 'pendente' || reg.recorteAlterado || reg.status === 'erro') {
+          alvos.push({ imgId: it.id, regId: reg.id });
+        }
+      }
+    }
+    if (alvos.length === 0) {
+      setEtapa('refinamento');
+      return;
+    }
+    await executarOcrEmAlvos(alvos, true);
+  };
+
+  const handleLerAreaUnica = async (imgId: string, regId: string) => {
+    await executarOcrEmAlvos([{ imgId, regId }], false);
+  };
+
+  const handleRelerImagemRefinamento = async (imgId: string) => {
+    const imgItem = filaImagens.find(it => it.id === imgId);
+    if (!imgItem || imgItem.regioes.length === 0) return;
+    await executarOcrEmAlvos(
+      imgItem.regioes.map(r => ({ imgId, regId: r.id })),
+      false
+    );
+  };
+
+  const handleAtualizarJogosRegiao = (
+    imgId: string,
+    regId: string,
+    updater: (prev: JogoDetectado[]) => JogoDetectado[]
+  ) => {
+    setFilaImagens(prev =>
+      prev.map(it =>
+        it.id === imgId
+          ? {
+              ...it,
+              confirmada: false,
+              regioes: it.regioes.map(r =>
+                r.id === regId ? { ...r, jogos: updater(r.jogos) } : r
+              ),
+            }
+          : it
+      )
+    );
+  };
+
+  const handleAdicionarJogoManualRegiao = (imgId: string, regId: string) => {
+    const novoId = `manual_${Date.now()}_${++regiaoSeqRef.current}`;
+    const novo: JogoDetectado = {
+      id: novoId,
+      dezenas: [],
+      linhaOrigem: 'Adicionado manualmente',
+      selecionado: false,
+      valido: false,
+      aviso: `Adicione ${faixaLoteria.minAposta} a ${faixaLoteria.maxAposta} dezenas`,
+    };
+    handleAtualizarJogosRegiao(imgId, regId, prev => [...prev, novo]);
+  };
+
+  const handleAlternarConfirmacaoImagem = (imgId: string, confirmar: boolean) => {
+    setErroMsg(null);
+    const proximaLista = filaImagens.map(it =>
+      it.id === imgId
+        ? { ...it, confirmada: confirmar, confirmadaEm: confirmar ? Date.now() : undefined }
+        : it
+    );
+    setFilaImagens(proximaLista);
+    if (confirmar) {
+      const proxId = proximoIdNaoConfirmado(proximaLista, imgId);
+      if (proxId) setImagemAtivaId(proxId);
+    }
+  };
+
+  const handleConcluirRefinamento = () => {
+    if (filaImagens.length === 0 || !filaImagens.every(it => it.confirmada)) {
+      setErroMsg('Confirme manualmente todas as imagens antes de avançar para salvar.');
+      return;
+    }
+    setErroMsg(null);
+    const itensLote = gerarResultadosLoteDeSelecoes(filaImagens);
+    setOrigemRevisao('imagem');
+    aplicarConsolidadoLote(itensLote, false);
   };
 
   const handleLerTextoColado = () => {
@@ -700,6 +932,7 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
       tamanhoJogo: tamanhoSequencia,
       modoAgrupamento,
     });
+    setOrigemRevisao('texto');
     const parseFinal = aplicarResultadoParse(textoColado, res, null, null);
     if (parseFinal.jogos.length === 0) {
       setErroMsg('Não encontrei dezenas válidas no texto colado. Você pode ajustar ou adicionar um jogo manualmente.');
@@ -1189,6 +1422,7 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                           <div className="flex gap-2 overflow-x-auto pb-1">
                             {filaImagens.map((it, idx) => {
                               const ativo = it.id === itemAtivo?.id;
+                              const qtdAreas = it.regioes.length;
                               return (
                                 <div
                                   key={it.id}
@@ -1215,24 +1449,18 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                                     </span>
                                     <span
                                       className={`block text-[9px] font-semibold truncate ${
-                                        it.status === 'lido'
-                                          ? (it.qtdJogos || 0) > 0
-                                            ? 'text-emerald-700'
+                                        it.confirmada
+                                          ? 'text-emerald-700'
+                                          : qtdAreas > 0
+                                            ? 'text-sky-700'
                                             : 'text-amber-700'
-                                          : it.status === 'lendo'
-                                            ? 'text-emerald-600'
-                                            : it.status === 'erro'
-                                              ? 'text-rose-600'
-                                              : 'text-slate-400'
                                       }`}
                                     >
-                                      {it.status === 'lendo'
-                                        ? 'Lendo...'
-                                        : it.status === 'lido'
-                                          ? `${it.qtdJogos || 0} jogo${it.qtdJogos === 1 ? '' : 's'}`
-                                          : it.status === 'erro'
-                                            ? 'Erro'
-                                            : 'Pendente'}
+                                      {it.confirmada
+                                        ? 'Confirmado'
+                                        : qtdAreas > 0
+                                          ? `${qtdAreas} área${qtdAreas === 1 ? '' : 's'}`
+                                          : 'Marcar áreas'}
                                     </span>
                                   </button>
                                   <button
@@ -1251,29 +1479,48 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-700 truncate max-w-md">
-                          {filaImagens.length > 1 && itemAtivo
-                            ? `Recorte de Print ${filaImagens.findIndex(f => f.id === itemAtivo.id) + 1} (${itemAtivo.nome}):`
-                            : (
-                              <>
-                                Arraste para recortar o bilhete (pode deixar títulos como <strong>"Aposta 1"</strong> e <strong>"Concurso"</strong>):
-                              </>
-                            )}
+                        <span className="font-semibold text-slate-700 max-w-lg">
+                          Arraste sobre cada jogo para criar <strong>múltiplas áreas</strong> (ex.: Área 1, Área 2, Área 3) — recortar só os números aumenta muito a precisão!
                         </span>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setCrop(CROP_TUDO)}
-                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1"
-                          >
-                            <Maximize2 className="w-3 h-3" />
-                            <span>Selecionar tudo</span>
-                          </button>
-                          {filaImagens.length === 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {itemAtivo && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setModoDesenhoEntrada(prev => (prev === 'nova' ? 'auto' : 'nova'))}
+                                className={`px-2.5 py-1 rounded-lg font-bold inline-flex items-center gap-1 border transition-colors ${
+                                  modoDesenhoEntrada === 'nova'
+                                    ? 'bg-emerald-700 text-white border-emerald-700'
+                                    : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
+                                }`}
+                              >
+                                <Plus className="w-3 h-3" />
+                                <span>{modoDesenhoEntrada === 'nova' ? 'Desenhando...' : 'Nova área'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => usarImagemInteiraComoRegiao(itemAtivo.id)}
+                                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold inline-flex items-center gap-1"
+                              >
+                                <Maximize2 className="w-3 h-3" />
+                                <span>Imagem inteira</span>
+                              </button>
+                              {itemAtivo.regioes.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => limparRegioesImagem(itemAtivo.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-slate-600 hover:text-rose-700 font-semibold"
+                                >
+                                  Limpar áreas
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {filaImagens.length === 1 && itemAtivo && (
                             <button
                               type="button"
                               onClick={() => {
-                                removerImagemFila(itemAtivo!.id);
+                                removerImagemFila(itemAtivo.id);
                                 fileInputRef.current?.click();
                               }}
                               className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
@@ -1284,40 +1531,96 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Área de recorte interativo */}
-                      <div className="rounded-2xl bg-slate-900 p-2 sm:p-3 flex items-center justify-center overflow-hidden">
-                        <div
-                          ref={containerCropRef}
-                          onPointerDown={handleCropPointerDown}
-                          onPointerMove={handleCropPointerMove}
-                          onPointerUp={handleCropPointerUp}
-                          onPointerCancel={handleCropPointerUp}
-                          style={{ touchAction: 'none' }}
-                          className="relative inline-block max-w-full select-none cursor-crosshair overflow-hidden rounded-lg"
-                        >
-                          <img
-                            src={imagemUrl}
-                            alt="Bilhete carregado para recorte"
-                            draggable={false}
-                            className="block max-h-[380px] max-w-full w-auto h-auto pointer-events-none"
-                          />
-                          {/* Retângulo de seleção */}
-                          <div
-                            style={{
-                              left: `${crop.x * 100}%`,
-                              top: `${crop.y * 100}%`,
-                              width: `${crop.w * 100}%`,
-                              height: `${crop.h * 100}%`,
-                              boxShadow: '0 0 0 9999px rgba(15, 23, 42, 0.58)',
-                            }}
-                            className="absolute border-2 border-emerald-400 pointer-events-none rounded-xs"
-                          >
-                            <span className="absolute -top-5 left-0 bg-emerald-500 text-slate-950 text-[10px] font-bold px-1.5 py-0.5 rounded-t whitespace-nowrap">
-                              Área de leitura
+                      {/* Canvas de múltiplas seleções */}
+                      {itemAtivo && (
+                        <MultiRegionCropCanvas
+                          imagemUrl={itemAtivo.url}
+                          alt="Bilhete carregado para seleção de múltiplas áreas"
+                          regioes={itemAtivo.regioes}
+                          regiaoAtivaId={regiaoAtivaEntrada?.id || null}
+                          modoDesenho={modoDesenhoEntrada}
+                          maxHeightClass="max-h-[400px]"
+                          onSelecionarRegiao={regId => selecionarRegiaoImagem(itemAtivo.id, regId)}
+                          onAdicionarRegiao={novoCrop => adicionarRegiaoImagem(itemAtivo.id, novoCrop)}
+                          onAtualizarCropRegiao={(regId, novoCrop, finalizou) =>
+                            atualizarCropRegiaoImagem(itemAtivo.id, regId, novoCrop, finalizou)
+                          }
+                          onRemoverRegiao={regId => removerRegiaoImagem(itemAtivo.id, regId)}
+                          onFinalizarNovaRegiao={() => setModoDesenhoEntrada('auto')}
+                        />
+                      )}
+
+                      {/* Lista rápida das áreas selecionadas neste print + prévia de leitura */}
+                      {itemAtivo && (
+                        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2 text-xs min-h-[76px]">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-slate-800">
+                              Áreas marcadas neste print ({itemAtivo.regioes.length}):
                             </span>
+                            {itemAtivo.regioes.length === 0 && (
+                              <span className="text-[11px] font-semibold text-amber-800">
+                                Arraste sobre os jogos na imagem acima para marcar pelo menos 1 área
+                              </span>
+                            )}
                           </div>
+
+                          {itemAtivo.regioes.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {itemAtivo.regioes.map((reg, rIdx) => {
+                                const ativa = reg.id === regiaoAtivaEntrada?.id;
+                                return (
+                                  <div
+                                    key={reg.id}
+                                    onClick={() => selecionarRegiaoImagem(itemAtivo.id, reg.id)}
+                                    className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${
+                                      ativa
+                                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 font-bold'
+                                        : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                                    }`}
+                                  >
+                                    <span className="w-5 h-5 rounded-md bg-slate-900 text-white text-[10px] font-bold flex items-center justify-center">
+                                      {rIdx + 1}
+                                    </span>
+                                    <span>{reg.rotulo}</span>
+                                    <span className="text-[10px] font-medium text-slate-500">
+                                      {reg.status === 'lendo'
+                                        ? 'Lendo...'
+                                        : reg.recorteAlterado
+                                          ? 'Alterada'
+                                          : reg.status === 'lido'
+                                            ? `${reg.jogos.length} jogo(s)`
+                                            : 'Pronta'}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        handleLerAreaUnica(itemAtivo.id, reg.id);
+                                      }}
+                                      disabled={processando}
+                                      title={`Testar leitura OCR em ${reg.rotulo}`}
+                                      className="p-1 rounded-md hover:bg-emerald-100 text-emerald-700 disabled:opacity-40"
+                                    >
+                                      <RefreshCw className={`w-3 h-3 ${reg.status === 'lendo' ? 'animate-spin' : ''}`} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={e => {
+                                        e.stopPropagation();
+                                        removerRegiaoImagem(itemAtivo.id, reg.id);
+                                      }}
+                                      aria-label={`Remover ${reg.rotulo}`}
+                                      className="p-1 rounded-md hover:bg-rose-100 text-slate-400 hover:text-rose-600"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                      </div>
+                      )}
 
                       {/* Ajustes finos determinísticos */}
                       <div className="bg-slate-50 rounded-2xl border border-slate-200 p-3.5 space-y-3 text-xs">
@@ -1420,13 +1723,13 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                         )}
                       </div>
 
-                      {/* Botão Ler */}
+                      {/* Botão Ler Áreas e Avançar para Refinamento Obrigatório */}
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => handleLerImagens(false)}
-                          disabled={processando}
-                          className="flex-1 min-w-[220px] py-3.5 min-h-[48px] bg-emerald-700 hover:bg-emerald-800 disabled:bg-emerald-800/70 text-white rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 transition-all tap-press shadow-sm"
+                          onClick={handleLerTodasEAvancarRefinamento}
+                          disabled={processando || !todosPrintsTemRegioes(filaImagens)}
+                          className="flex-1 min-w-[220px] py-3.5 min-h-[48px] bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-600 text-white rounded-2xl font-bold text-sm inline-flex items-center justify-center gap-2 transition-all tap-press shadow-sm"
                         >
                           {processando ? (
                             <>
@@ -1440,22 +1743,20 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                             <>
                               <ScanLine className="w-4 h-4" />
                               <span>
-                                {filaImagens.length > 1
-                                  ? `Ler Todos os ${filaImagens.length} Prints`
-                                  : 'Ler Números da Área Selecionada'}
+                                {todosPrintsTemRegioes(filaImagens)
+                                  ? `Ler Áreas e Refinar (${filaImagens.reduce(
+                                      (acc, it) => acc + it.regioes.length,
+                                      0
+                                    )} área${
+                                      filaImagens.reduce((acc, it) => acc + it.regioes.length, 0) === 1
+                                        ? ''
+                                        : 's'
+                                    })`
+                                  : 'Marque pelo menos 1 área em cada print'}
                               </span>
                             </>
                           )}
                         </button>
-                        {filaImagens.length > 1 && !processando && (
-                          <button
-                            type="button"
-                            onClick={() => handleLerImagens(true)}
-                            className="px-4 py-3.5 min-h-[48px] bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 rounded-2xl font-semibold text-xs inline-flex items-center justify-center tap-press"
-                          >
-                            Ler só este print
-                          </button>
-                        )}
                       </div>
 
                       {processando && progresso && (
@@ -1558,20 +1859,55 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                 </div>
               )}
             </>
+          ) : etapa === 'refinamento' ? (
+            /* ETAPA 2: REFINAMENTO MANUAL OBRIGATÓRIO E CONFIRMAÇÃO POR PRINT */
+            <TicketRefinementStep
+              filaImagens={filaImagens}
+              imagemAtivaId={imagemAtivaId}
+              loteria={loteria}
+              preset={preset}
+              modoAgrupamento={modoAgrupamento}
+              tamanhoSequencia={tamanhoSequencia}
+              presetsInfo={PRESETS_INFO}
+              processando={processando}
+              onSelecionarImagem={setImagemAtivaId}
+              onSelecionarRegiao={selecionarRegiaoImagem}
+              onAdicionarRegiao={adicionarRegiaoImagem}
+              onAtualizarCropRegiao={atualizarCropRegiaoImagem}
+              onRemoverRegiao={removerRegiaoImagem}
+              onRelerRegiao={handleLerAreaUnica}
+              onRelerImagemInteira={handleRelerImagemRefinamento}
+              onTrocarPreset={setPreset}
+              onTrocarModoAgrupamento={setModoAgrupamento}
+              onTrocarTamanhoSequencia={setTamanhoSequencia}
+              onAtualizarJogosRegiao={handleAtualizarJogosRegiao}
+              onAdicionarJogoManual={handleAdicionarJogoManualRegiao}
+              onAlternarConfirmacao={handleAlternarConfirmacaoImagem}
+              onVoltarEntrada={() => {
+                setEtapa('entrada');
+                setErroMsg(null);
+              }}
+              onAvancarParaSalvar={handleConcluirRefinamento}
+              onErroMsg={setErroMsg}
+            />
           ) : (
-            /* ETAPA 2: REVISÃO VISUAL E SELEÇÃO DOS JOGOS */
+            /* ETAPA 3: RESUMO FINAL E SALVAMENTO */
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setEtapa('entrada');
+                    setEtapa(origemRevisao === 'imagem' ? 'refinamento' : 'entrada');
                     setErroMsg(null);
                   }}
                   className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Voltar e ajustar recorte</span>
+                  <span>
+                    {origemRevisao === 'imagem'
+                      ? 'Voltar ao refinamento'
+                      : 'Voltar ao texto'}
+                  </span>
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1605,12 +1941,12 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                     <div className="bg-slate-50 rounded-2xl border border-slate-200 p-2.5 space-y-2">
                       <span className="text-[11px] font-bold text-slate-600 block">
                         {resultadosLote.length > 1
-                          ? `Compare com os ${resultadosLote.length} prints lidos:`
-                          : 'Compare com sua imagem recortada:'}
+                          ? `Compare com os ${resultadosLote.length} recortes confirmados:`
+                          : 'Compare com sua área recortada:'}
                       </span>
                       {resultadosLote.length > 1 && (
                         <div className="flex flex-wrap gap-1">
-                          {resultadosLote.map((r, idx) => {
+                          {resultadosLote.map(r => {
                             const sel = (revisaoThumbId || resultadosLote[0]?.id) === r.id;
                             return (
                               <button
@@ -1623,7 +1959,7 @@ export const TicketScannerModal: React.FC<TicketScannerModalProps> = ({
                                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                                 }`}
                               >
-                                Print {idx + 1} ({r.parse.jogos.length})
+                                {r.nome} ({r.parse.jogos.length})
                               </button>
                             );
                           })}
